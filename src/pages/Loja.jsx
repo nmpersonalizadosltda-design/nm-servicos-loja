@@ -472,25 +472,31 @@ ${dados.description}`;
 
     setSalvandoSolicitacao(true);
 
-    try {
-      const variacaoFinal = variacaoSelecionada || primeiraVariacaoProduto(produtoSelecionado);
-      const id = await solicitar(dadosSolicitacao, produtoSelecionado, variacaoFinal, false);
+    const variacaoFinal = variacaoSelecionada || primeiraVariacaoProduto(produtoSelecionado);
+    const linkWhatsApp = () =>
+      `https://wa.me/${numeroWhatsApp()}?text=${encodeURIComponent(montarMensagemWhatsApp(produtoSelecionado, dadosSolicitacao, variacaoFinal))}`;
 
-      const mensagem = montarMensagemWhatsApp(produtoSelecionado, dadosSolicitacao, variacaoFinal);
+    try {
+      const id = await solicitar(dadosSolicitacao, produtoSelecionado, variacaoFinal, false);
 
       setFormularioAberto(false);
       setProdutoSelecionado(null);
       setVariacaoSelecionada(null);
 
-      finalizar(id,
-        `https://wa.me/${numeroWhatsApp()}?text=${encodeURIComponent(mensagem)}`
-      );
+      finalizar(id, linkWhatsApp());
     } catch (erro) {
-      alert(erro.message === "429"
-        ? "Muitas solicitações. Aguarde dez minutos antes de tentar novamente."
-        : erro.message === "400"
-          ? "Confira o telefone com DDD, a quantidade e a opção do produto."
-          : "Não foi possível confirmar o orçamento. Tente novamente com os mesmos dados.");
+      if (erro.message === "429") {
+        alert("Muitas solicitações. Aguarde dez minutos antes de tentar novamente.");
+      } else if (erro.message === "400") {
+        alert("Confira o telefone com DDD, a quantidade e a opção do produto.");
+      } else {
+        // Falha do servidor ou da rede: o orçamento não pode se perder,
+        // então o WhatsApp abre do mesmo jeito com a mensagem pronta.
+        setFormularioAberto(false);
+      setProdutoSelecionado(null);
+      setVariacaoSelecionada(null);
+        window.location.href = linkWhatsApp();
+      }
     } finally {
       setSalvandoSolicitacao(false);
     }
