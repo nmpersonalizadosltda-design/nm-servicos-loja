@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { criarPedido } from "../criarPedido";
+import { useEffect, useEffectEvent, useMemo, useState } from "react";
 import {
   addDoc,
   collection,
@@ -59,13 +60,10 @@ export default function Orcamentos() {
   const [salvando, setSalvando] = useState(false);
   const [form, setForm] = useState(FORM_INICIAL);
 
-  useEffect(() => {
-    carregarTudo();
-  }, []);
-
-  async function carregarTudo() {
+  const carregarTudo = useEffectEvent(async () => {
     await Promise.all([carregarOrcamentos(), carregarClientes(), carregarProdutos()]);
-  }
+  });
+  useEffect(() => { carregarTudo(); }, []);
 
   async function carregarOrcamentos() {
     try {
@@ -467,73 +465,7 @@ export default function Orcamentos() {
     try {
       setConvertendoId(orcamento.id);
 
-      const quantidade = Number(orcamento.quantity || 1);
-      const valorUnitario = Number(
-        orcamento.unit_value || orcamento.price || orcamento.total_value || 0
-      );
-      const valorTotal = Number(orcamento.total_value || valorUnitario * quantidade);
-
-      const pedidoRef = await addDoc(collection(db, "orders"), {
-        quote_id: orcamento.id,
-
-        client_id: orcamento.client_id || "",
-        client_name: orcamento.client_name || "",
-        client_whatsapp: orcamento.client_whatsapp || "",
-        client_email: orcamento.client_email || "",
-        client_instagram: orcamento.client_instagram || "",
-        client_address: orcamento.client_address || "",
-
-        product_id: orcamento.product_id || "",
-        product_name: orcamento.product_name || "Produto personalizado",
-        product_variation_label: orcamento.product_variation_label || "",
-        product_variation_name: orcamento.product_variation_name || "",
-        quantity: quantidade,
-        unit_value: valorUnitario,
-        total_value: valorTotal,
-
-        signal_value: 0,
-        remaining_value: valorTotal,
-
-        payment_method: "pix",
-        payment_status: "nao_pago",
-
-        order_status: "aguardando_sinal",
-        production_status: "a_confirmar",
-
-        delivery_date: orcamento.delivery_date || "",
-        production_time: orcamento.production_time || "A combinar",
-
-        notes: orcamento.notes || "",
-        internal_notes: `Convertido automaticamente do orçamento ${orcamento.id}`,
-
-        source: "Orçamento",
-        created_at: serverTimestamp(),
-        updated_at: serverTimestamp(),
-      });
-
-      await addDoc(collection(db, "production"), {
-        order_id: pedidoRef.id,
-        quote_id: orcamento.id,
-        client_name: orcamento.client_name || "",
-        client_whatsapp: orcamento.client_whatsapp || "",
-        product_name: orcamento.product_name || "Produto personalizado",
-        product_variation_label: orcamento.product_variation_label || "",
-        product_variation_name: orcamento.product_variation_name || "",
-        quantity: quantidade,
-        status: "a_confirmar",
-        delivery_date: orcamento.delivery_date || "",
-        notes: orcamento.notes || "",
-        created_at: serverTimestamp(),
-        updated_at: serverTimestamp(),
-      });
-
-      await updateDoc(doc(db, "quotes", orcamento.id), {
-        status: STATUS.convertido,
-        converted_to_order: true,
-        order_id: pedidoRef.id,
-        converted_at: serverTimestamp(),
-        updated_at: serverTimestamp(),
-      });
+      const pedidoRef = await criarPedido({ quoteId: orcamento.id });
 
       setOrcamentos((lista) =>
         lista.map((item) =>
