@@ -1,7 +1,6 @@
-import { solicitar, finalizar } from "../orcamento";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { collection, doc, getDoc, getDocs } from "firebase/firestore";
+import { addDoc, collection, doc, getDoc, getDocs } from "firebase/firestore";
 import { db } from "../firebase/config";
 
 const CONFIG_DOC_ID = "main";
@@ -25,10 +24,6 @@ const configPadrao = {
 
 export default function ProdutosPagina() {
   const { slug } = useParams();
-  return <PaginaProduto key={slug} slug={slug} />;
-}
-
-function PaginaProduto({ slug }) {
 
   const [config, setConfig] = useState(configPadrao);
   const [produtos, setProdutos] = useState([]);
@@ -49,41 +44,43 @@ function PaginaProduto({ slug }) {
   });
 
   useEffect(() => {
-    async function carregarDados() {
-      try {
-        const configRef = doc(db, "store_settings", CONFIG_DOC_ID);
-        const configSnap = await getDoc(configRef);
-
-        if (configSnap.exists()) {
-          setConfig({ ...configPadrao, ...configSnap.data() });
-        }
-
-        const produtosSnap = await getDocs(collection(db, "products"));
-        const listaProdutos = produtosSnap.docs.map((documento) => ({
-          id: documento.id,
-          ...documento.data(),
-        }));
-
-        const reviewsSnap = await getDocs(collection(db, "reviews"));
-        const listaReviews = reviewsSnap.docs.map((documento) => ({
-          id: documento.id,
-          ...documento.data(),
-        }));
-
-        setProdutos(listaProdutos.filter((item) => item.available !== false));
-        setAvaliacoes(listaReviews.filter((item) => item.status !== "oculto"));
-      } catch (erro) {
-        console.error("Erro ao carregar página do produto:", erro);
-      } finally {
-        setCarregando(false);
-      }
-    }
-
     carregarDados();
     document.body.style.margin = "0";
     document.body.style.background = "#fff1f7";
     document.documentElement.style.background = "#fff1f7";
   }, [slug]);
+
+  async function carregarDados() {
+    try {
+      setCarregando(true);
+
+      const configRef = doc(db, "store_settings", CONFIG_DOC_ID);
+      const configSnap = await getDoc(configRef);
+
+      if (configSnap.exists()) {
+        setConfig({ ...configPadrao, ...configSnap.data() });
+      }
+
+      const produtosSnap = await getDocs(collection(db, "products"));
+      const listaProdutos = produtosSnap.docs.map((documento) => ({
+        id: documento.id,
+        ...documento.data(),
+      }));
+
+      const reviewsSnap = await getDocs(collection(db, "reviews"));
+      const listaReviews = reviewsSnap.docs.map((documento) => ({
+        id: documento.id,
+        ...documento.data(),
+      }));
+
+      setProdutos(listaProdutos.filter((item) => item.available !== false));
+      setAvaliacoes(listaReviews.filter((item) => item.status !== "oculto"));
+    } catch (erro) {
+      console.error("Erro ao carregar página do produto:", erro);
+    } finally {
+      setCarregando(false);
+    }
+  }
 
   function gerarSlug(texto) {
     return String(texto || "")
@@ -108,6 +105,20 @@ function PaginaProduto({ slug }) {
   useEffect(() => {
     if (!produto) return;
 
+    const primeiraVariacao = primeiraVariacaoProduto(produto);
+
+    setMidiaIndex(0);
+    setVariacaoSelecionada(primeiraVariacao);
+    setDadosSolicitacao((prev) => ({
+      ...prev,
+      description: primeiraVariacao
+        ? `Tenho interesse em personalizar: ${produto.name}. ${etiquetaVariacao(
+            produto
+          )}: ${primeiraVariacao.name}.`
+        : `Tenho interesse em personalizar: ${produto.name}.`,
+      quantity: 1,
+    }));
+
     document.title = `${produto.name} | ${config.store_name}`;
   }, [produto, config.store_name]);
 
@@ -119,6 +130,24 @@ function PaginaProduto({ slug }) {
     const numero = limparNumero(config.whatsapp);
     if (numero.startsWith("55")) return numero;
     return `55${numero}`;
+  }
+
+  function registrarConversaoWhatsApp(url) {
+    const abrirWhatsApp = () => {
+      window.location.href = url;
+    };
+
+    if (window.gtag) {
+      window.gtag("event", "conversion", {
+        send_to: "AW-18195282845/0LjFCOHi5r0cEJ33l-RD",
+        event_callback: abrirWhatsApp,
+      });
+
+      setTimeout(abrirWhatsApp, 900);
+      return;
+    }
+
+    abrirWhatsApp();
   }
 
   function formatarPreco(valor) {
@@ -508,22 +537,64 @@ function PaginaProduto({ slug }) {
     setSalvandoSolicitacao(true);
 
     try {
-      const variacaoFinal = variacaoSelecionada || primeiraVariacaoProduto(produto);
-      const id = await solicitar(dadosSolicitacao, produto, variacaoFinal, true);
+      const quantidade = Number(dadosSolicitacao.quantity || 1);
+      const variacaoFinal =
+        variacaoSelecionada || primeiraVariacaoProduto(produto);
+      const valorUnitario = precoProduto(produto, variacaoFinal);
+      const valorTotal = valorUnitario * quantidade;
+
+      const clienteRef = await addDoc(collection(db, "clients"), {
+        name: dadosSolicitacao.name.trim(),
+        whatsapp: dadosSolicitacao.whatsapp.trim(),
+        email: dadosSolicitacao.email.trim(),
+        instagram: dadosSolicitacao.instagram.trim(),
+        address: dadosSolicitacao.address.trim(),
+        city: "",
+        notes: dadosSolicitacao.description.trim(),
+        source: "Página do produto",
+        created_at: new Date(),
+      });
+
+      await addDoc(collection(db, "quotes"), {
+        client_id: clienteRef.id,
+        client_name: dadosSolicitacao.name.trim(),
+        client_whatsapp: dadosSolicitacao.whatsapp.trim(),
+        client_email: dadosSolicitacao.email.trim(),
+        client_instagram: dadosSolicitacao.instagram.trim(),
+        client_address: dadosSolicitacao.address.trim(),
+        type: "produto",
+        product_id: produto?.id || "",
+        product_name: produto?.name || "Orçamento personalizado",
+        product_slug: produto?.slug || gerarSlug(produto?.name),
+        product_url: window.location.href,
+        product_variation_label:
+          produto && variacaoFinal ? etiquetaVariacao(produto) : "",
+        product_variation_name: variacaoFinal?.name || "",
+        product_variation_price: variacaoFinal?.price || 0,
+        quantity: quantidade,
+        unit_value: valorUnitario,
+        total_value: valorTotal,
+        production_time: produto?.production_time || "A combinar",
+        valid_until: "",
+        status: "aberto",
+        source: "Página do produto",
+        seller: "Site",
+        notes: variacaoFinal
+          ? `${etiquetaVariacao(produto)}: ${variacaoFinal.name}\n${dadosSolicitacao.description.trim()}`
+          : dadosSolicitacao.description.trim(),
+        created_at: new Date(),
+      });
 
       const mensagem = montarMensagemWhatsApp(dadosSolicitacao, variacaoFinal);
 
       setFormularioAberto(false);
 
-      finalizar(id,
+      registrarConversaoWhatsApp(
         `https://wa.me/${numeroWhatsApp()}?text=${encodeURIComponent(mensagem)}`
       );
     } catch (erro) {
-      alert(erro.message === "429"
-        ? "Muitas solicitações. Aguarde dez minutos antes de tentar novamente."
-        : erro.message === "400"
-          ? "Confira o telefone com DDD, a quantidade e a opção do produto."
-          : "Não foi possível confirmar o orçamento. Tente novamente com os mesmos dados.");
+      console.error("Erro ao salvar solicitação:", erro);
+      alert("Erro ao salvar sua solicitação. Tente novamente.");
     } finally {
       setSalvandoSolicitacao(false);
     }
@@ -948,7 +1019,8 @@ function PaginaProduto({ slug }) {
             <span style={tituloEtiqueta}>Solicitar orçamento</span>
             <h2 style={leadTitulo}>Antes de ir para o WhatsApp</h2>
             <p style={leadTexto}>
-              Ao salvar, a loja recebe seu orçamento. Se quiser conversar, envie também a mensagem no WhatsApp.
+              Preencha seus dados para sua solicitação já entrar em Clientes e
+              Orçamentos no Admin.
             </p>
 
             <div style={leadResumoProduto}>

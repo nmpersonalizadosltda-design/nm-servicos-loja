@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { doc, getDoc, setDoc } from "firebase/firestore";
-import { db, auth } from "../firebase/config";
+import { db } from "../firebase/config";
 
 const CONFIG_DOC_ID = "main";
 
@@ -116,29 +116,6 @@ export default function Configuracoes() {
     return String(valor || "").replace(/\D/g, "");
   }
 
-  async function testarCloud() {
-    try {
-      const token = await auth.currentUser.getIdToken();
-      const resposta = await fetch("/api/whatsapp", {
-        method: "POST",
-        headers: { Authorization: "Bearer " + token },
-      });
-      if (!resposta.ok) {
-        alert(resposta.status === 409
-          ? "Confira se o número remetente é diferente do destinatário."
-          : "Não foi possível validar a conexão. Confira o acesso administrativo e as variáveis na Vercel.");
-        return;
-      }
-      const dados = await resposta.json();
-      alert("Conexão com a Meta confirmada. Nenhuma mensagem enviada. O teste não valida entrega nem aprovação do modelo." +
-        (dados.enabled ? " Envio habilitado." : " Envio desligado.") +
-        "\nNa fila: " + dados.pending + " | Em envio: " + dados.sending + " | Conferir: " + dados.review +
-        "\nEntregas confirmadas: " + dados.delivered + " | Falhas de entrega: " + dados.failed);
-    } catch {
-      alert("Falha ao testar a conexão. Verifique a sessão e tente novamente.");
-    }
-  }
-
   function abrirWhatsAppTeste() {
     const telefone = limparNumero(config.whatsapp);
 
@@ -206,9 +183,6 @@ export default function Configuracoes() {
         </div>
 
         <div style={topoAcoes}>
-          <button type="button" onClick={testarCloud} style={botaoSecundarioTopo}>
-            Testar API sem enviar
-          </button>
           <button type="button" onClick={abrirWhatsAppTeste} style={botaoSecundarioTopo}>
             Testar WhatsApp
           </button>

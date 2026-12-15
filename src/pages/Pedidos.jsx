@@ -1,6 +1,6 @@
-import { criarPedido } from "../criarPedido";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
+  addDoc,
   collection,
   deleteDoc,
   doc,
@@ -37,7 +37,6 @@ const pedidoInicial = {
 };
 
 export default function Pedidos() {
-  const chavePedido = useRef(null);
   const [pedidos, setPedidos] = useState([]);
   const [clientes, setClientes] = useState([]);
   const [produtos, setProdutos] = useState([]);
@@ -50,12 +49,11 @@ export default function Pedidos() {
   const [modalAberto, setModalAberto] = useState(false);
   const [salvando, setSalvando] = useState(false);
 
-  const carregarPainel = useEffectEvent(() => {
+  useEffect(() => {
     carregarPedidos();
     carregarClientes();
     carregarProdutos();
-  });
-  useEffect(() => { carregarPainel(); }, []);
+  }, []);
 
   async function carregarPedidos() {
     const snapshot = await getDocs(collection(db, "orders"));
@@ -233,6 +231,7 @@ export default function Pedidos() {
           product_name: "",
           variation_name: "",
           variation_id: "",
+          variation_id: "",
           variation_value: "",
           unit_value: "",
         })
@@ -247,6 +246,7 @@ export default function Pedidos() {
           product_id: "manual",
           product_name: "",
           variation_name: "",
+          variation_id: "",
           variation_id: "",
           variation_value: "",
           unit_value: "",
@@ -317,7 +317,7 @@ export default function Pedidos() {
     const sinal = numero(dados.signal_value);
     const restante = Math.max(total - sinal, 0);
 
-    let payment_status;
+    let payment_status = dados.payment_status || "nao_pago";
 
     if (total > 0 && restante <= 0) {
       payment_status = "pago_total";
@@ -463,7 +463,7 @@ export default function Pedidos() {
   const pedidosArquivados = pedidos.filter((item) => obterStatusPedido(item) === "arquivado");
   const pedidosBase = mostrarArquivados ? pedidosArquivados : pedidosAtivos;
 
-  function filtrarPedidos() {
+  const pedidosFiltrados = useMemo(() => {
     const termo = busca.toLowerCase().trim();
 
     return pedidosBase.filter((pedidoItem) => {
@@ -489,8 +489,7 @@ export default function Pedidos() {
         String(pedidoItem.id || "").toLowerCase().includes(termo)
       );
     });
-  }
-  const pedidosFiltrados = filtrarPedidos();
+  }, [pedidosBase, busca, filtroStatus, filtroPagamento]);
 
   async function salvarPedido(e) {
     e.preventDefault();
@@ -524,7 +523,10 @@ export default function Pedidos() {
         await updateDoc(doc(db, "orders", pedidoEditandoId), dadosPedido);
         alert("Pedido atualizado com sucesso!");
       } else {
-        await criarPedido({ key: chavePedido.current, order: dadosCalculados });
+        await addDoc(collection(db, "orders"), {
+          ...dadosPedido,
+          created_at: new Date(),
+        });
         alert("Pedido cadastrado com sucesso!");
       }
 
@@ -539,7 +541,6 @@ export default function Pedidos() {
   }
 
   function abrirModalNovoPedido() {
-    chavePedido.current = crypto.randomUUID();
     setPedidoEditandoId(null);
     setPedido({ ...pedidoInicial });
     setModalAberto(true);
